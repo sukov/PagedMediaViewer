@@ -1,5 +1,5 @@
 PODS:
-  - PagedMediaViewer (1.1.0)
+  - PagedMediaViewer (1.1.1)
 
 DEPENDENCIES:
   - PagedMediaViewer (from `../`)
@@ -9,7 +9,7 @@ EXTERNAL SOURCES:
     :path: "../"
 
 SPEC CHECKSUMS:
-  PagedMediaViewer: 445929d45181612964d397aee5b24a5a3d20c147
+  PagedMediaViewer: 4a3444f7ca367eebcf5bb25d0852960ebcc332b1
 
 PODFILE CHECKSUM: ce58593c7e7189ee365c8af575860d83020b67a9
 
