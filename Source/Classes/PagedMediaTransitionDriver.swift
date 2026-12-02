@@ -100,12 +100,7 @@ class PagedMediaTransitionDriver: NSObject {
     }
 
     private func setupViewHierarchy() {
-        let toViewController = transitionContext.viewController(forKey: .to)!
-        let toView = toViewController.view!
         let containerView = transitionContext.containerView
-
-        // Ensure the toView has the correct size and position
-        toView.frame = transitionContext.finalFrame(for: toViewController)
 
         // Create tap stealing view to prevent user interaction during transition
         tapStealingView = UIView()
@@ -113,13 +108,17 @@ class PagedMediaTransitionDriver: NSObject {
         tapStealingView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         containerView.addSubview(tapStealingView)
 
-        // Setup view hierarchy based on transition direction
-        if transitionDirection == .presentation {
-            toView.alpha = 0.0
-            containerView.addSubview(toView)
-        } else {
-            containerView.insertSubview(toView, at: 0)
-        }
+        // Only the presented view moves into the container. On dismissal the presenter's view is already
+        // behind the container, where it stayed (see `shouldRemovePresentersView`), and must not be moved.
+        guard transitionDirection == .presentation else { return }
+
+        let toViewController = transitionContext.viewController(forKey: .to)!
+        let toView = toViewController.view!
+
+        // Ensure the toView has the correct size and position
+        toView.frame = transitionContext.finalFrame(for: toViewController)
+        toView.alpha = 0.0
+        containerView.addSubview(toView)
     }
 
     private func setupInteractiveItem() {

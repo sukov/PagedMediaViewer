@@ -463,4 +463,69 @@ class PagedMediaViewerTests: XCTestCase {
         XCTAssertEqual(mediaView.layer.maskedCorners, [.layerMinXMaxYCorner])
         XCTAssertFalse(mediaView.clipsToBounds)
     }
+
+    // MARK: - Presenter's view after a dismissal
+
+    /// A window in the app's scene, so UIKit runs real presentations in it.
+    private func makePresentationWindow() throws -> (UIWindow, UIViewController) {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        let root = UIViewController()
+        window.rootViewController = root
+        window.makeKeyAndVisible()
+
+        return (window, root)
+    }
+
+    private func present(_ viewController: UIViewController, from presenter: UIViewController) {
+        let presented = expectation(description: "presentation completes")
+        presenter.present(viewController, animated: true) { presented.fulfill() }
+        wait(for: [presented], timeout: 5)
+    }
+
+    /// Opens the viewer from a thumbnail in `presenter` and closes it again.
+    private func presentAndDismissViewer(from presenter: UIViewController) {
+        let thumbnail = UIView(frame: CGRect(x: 20, y: 100, width: 120, height: 90))
+        thumbnail.backgroundColor = .red
+        presenter.view.addSubview(thumbnail)
+
+        let dataSource = ShapedSourceDataSource(originalView: thumbnail)
+        let viewer = PagedMediaViewController(initialIndex: 1)
+        viewer.pagedMediaDataSource = dataSource
+        present(viewer, from: presenter)
+
+        let dismissed = expectation(description: "dismissal completes")
+        viewer.dismiss(animated: true) { dismissed.fulfill() }
+        wait(for: [dismissed], timeout: 5)
+    }
+
+    func testDismissalLeavesAFullScreenPresentersViewInPlace() throws {
+        let (window, root) = try makePresentationWindow()
+        defer { window.isHidden = true }
+        let superview = root.view.superview
+        let frame = root.view.frame
+
+        presentAndDismissViewer(from: root)
+
+        XCTAssertTrue(root.view.superview === superview)
+        XCTAssertTrue(root.view.window === window)
+        XCTAssertEqual(root.view.frame, frame)
+    }
+
+    func testDismissalLeavesASheetPresentersViewInItsSheet() throws {
+        let (window, root) = try makePresentationWindow()
+        defer { window.isHidden = true }
+
+        let sheet = UIViewController()
+        sheet.modalPresentationStyle = .pageSheet
+        present(sheet, from: root)
+        let superview = sheet.view.superview
+        let frame = sheet.view.frame
+
+        presentAndDismissViewer(from: sheet)
+
+        XCTAssertTrue(sheet.view.superview === superview, "the sheet's content was moved out of the sheet")
+        XCTAssertTrue(sheet.view.window === window)
+        XCTAssertEqual(sheet.view.frame, frame)
+    }
 }
