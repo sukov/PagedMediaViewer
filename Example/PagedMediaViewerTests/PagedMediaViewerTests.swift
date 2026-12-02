@@ -464,6 +464,100 @@ class PagedMediaViewerTests: XCTestCase {
         XCTAssertFalse(mediaView.clipsToBounds)
     }
 
+    // MARK: - Content mode on dismissal
+
+    private func makeDismissal(
+        from index: Int,
+        to thumbnail: UIView,
+        isInteractive: Bool,
+        prepare: (MockPagedMediaItem) -> Void = { _ in }
+    ) -> (driver: PagedMediaTransitionDriver, context: MockTransitionContext, mediaView: MockPagedMediaItem) {
+        let (window, presenter) = makeTransitionWindow()
+        presenter.view.addSubview(thumbnail)
+
+        let dataSource = ShapedSourceDataSource(originalView: thumbnail)
+        let viewer = PagedMediaViewController(initialIndex: index)
+        viewer.pagedMediaDataSource = dataSource
+        viewer.loadViewIfNeeded()
+
+        let mediaView = viewer.currentViewController!.mediaView as! MockPagedMediaItem
+        prepare(mediaView)
+
+        let containerView = UIView(frame: window.bounds)
+        window.addSubview(containerView)
+        let context = MockTransitionContext(containerView: containerView, from: viewer, to: presenter, isInteractive: isInteractive)
+        let driver = PagedMediaTransitionDriver(transitionDirection: .dismissal,
+                                                context: context,
+                                                panGestureRecognizer: UIPanGestureRecognizer())
+
+        return (driver, context, mediaView)
+    }
+
+    private func makeThumbnail(contentMode: UIView.ContentMode) -> UIView {
+        let thumbnail = UIView(frame: CGRect(x: 20, y: 100, width: 120, height: 90))
+        thumbnail.contentMode = contentMode
+
+        return thumbnail
+    }
+
+    private func waitForTransitionToLand() {
+        let landed = expectation(description: "transition completes")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { landed.fulfill() }
+        wait(for: [landed], timeout: 2)
+    }
+
+    func testDismissalGivesTheMediaTheContentModeOfAnAspectFillSource() {
+        let dismissal = makeDismissal(from: 1, to: makeThumbnail(contentMode: .scaleAspectFill), isInteractive: true) {
+            $0.contentMode = .scaleAspectFit
+        }
+
+        XCTAssertEqual(dismissal.mediaView.contentMode, .scaleAspectFill)
+
+        dismissal.driver.endInteraction()
+        waitForTransitionToLand()
+    }
+
+    func testDismissalGivesTheMediaTheContentModeOfAnAspectFitSource() {
+        let dismissal = makeDismissal(from: 1, to: makeThumbnail(contentMode: .scaleAspectFit), isInteractive: true) {
+            $0.contentMode = .scaleAspectFill
+        }
+
+        XCTAssertEqual(dismissal.mediaView.contentMode, .scaleAspectFit)
+
+        dismissal.driver.endInteraction()
+        waitForTransitionToLand()
+    }
+
+    func testCancelledDismissalGivesTheMediaItsOwnContentModeBack() {
+        let dismissal = makeDismissal(from: 1, to: makeThumbnail(contentMode: .scaleAspectFill), isInteractive: true) {
+            $0.contentMode = .center
+        }
+
+        dismissal.driver.endInteraction()
+        waitForTransitionToLand()
+
+        XCTAssertEqual(dismissal.context.completedTransitions, [false])
+        XCTAssertEqual(dismissal.mediaView.contentMode, .center)
+    }
+
+    func testDismissalSnapshotOfAnAnimatedItemTakesTheSourceContentMode() {
+        let snapshot = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 20)).image { _ in }
+        let dismissal = makeDismissal(from: 0, to: makeThumbnail(contentMode: .scaleAspectFill), isInteractive: false) {
+            $0.contentMode = .scaleAspectFit
+            $0.animatedItemSnapshotAtCurrentTime = snapshot
+        }
+
+        let snapshotView = dismissal.context.containerView.subviews
+            .compactMap { $0 as? UIImageView }
+            .first { $0.image === snapshot }
+
+        XCTAssertNotNil(snapshotView, "the animated item was not replaced by its snapshot")
+        XCTAssertEqual(snapshotView?.contentMode, .scaleAspectFill)
+        XCTAssertNil(dismissal.mediaView.superview)
+
+        waitForTransitionToLand()
+    }
+
     // MARK: - Presenter's view after a dismissal
 
     /// A window in the app's scene, so UIKit runs real presentations in it.

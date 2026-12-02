@@ -26,6 +26,7 @@ class PagedMediaTransitionDriver: NSObject {
     private var mediaViewClippedToBounds = false
     private var mediaViewCornerRadius: CGFloat = 0
     private var mediaViewMaskedCorners: CACornerMask = .allCorners
+    private var mediaViewContentMode: UIView.ContentMode = .scaleAspectFit
 
     // MARK: - PagedMediaViewController Properties
 
@@ -231,9 +232,11 @@ class PagedMediaTransitionDriver: NSObject {
             mediaViewClippedToBounds = mediaView.clipsToBounds
             mediaViewCornerRadius = mediaView.layer.cornerRadius
             mediaViewMaskedCorners = mediaView.layer.maskedCorners
+            mediaViewContentMode = mediaView.contentMode
             mediaView.translatesAutoresizingMaskIntoConstraints = true
             mediaView.clipsToBounds = true
             mediaView.layer.maskedCorners = originalSource.maskedCorners
+            mediaView.contentMode = originalSource.contentMode
             containerView.addSubview(mediaView)
             mediaView.frame = containerView.convert(item.initialFrame, from: nil)
             return mediaView
@@ -342,6 +345,7 @@ class PagedMediaTransitionDriver: NSObject {
                 currentMediaViewController.mediaView.clipsToBounds = mediaViewClippedToBounds
                 currentMediaViewController.mediaView.layer.cornerRadius = mediaViewCornerRadius
                 currentMediaViewController.mediaView.layer.maskedCorners = mediaViewMaskedCorners
+                currentMediaViewController.mediaView.contentMode = mediaViewContentMode
                 currentMediaViewController.attachMediaView()
             }
         }
@@ -624,7 +628,7 @@ class PagedMediaTransitionDriver: NSObject {
 
         let snapshotView = UIImageView(image: snapshotImage)
         snapshotView.frame = mediaItem.frame
-        snapshotView.contentMode = .scaleAspectFit
+        snapshotView.contentMode = originalSource.contentMode
         snapshotView.clipsToBounds = true
         snapshotView.layer.cornerRadius = mediaItem.layer.cornerRadius
         snapshotView.layer.maskedCorners = mediaItem.layer.maskedCorners
