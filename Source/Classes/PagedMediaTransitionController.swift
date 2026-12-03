@@ -17,9 +17,9 @@ enum PresentationDirection {
 @MainActor
 final class PagedMediaPresentationController: UIPresentationController {
     override var shouldRemovePresentersView: Bool {
-        // We need the view to remain only on presentation in order for the `presentationViewInsets` to be respected.
-        // On the other hand, it has to be removed when dismissing to prevent black screen on transition end.
-        presentedViewController.isBeingDismissed
+        // The presenter's view stays in place for the whole presentation. It has to show around `presentationViewInsets`,
+        // and UIKit can only put a removed view back for a full screen presenter: taken out of a sheet, it stays out.
+        false
     }
 
     override var frameOfPresentedViewInContainerView: CGRect {

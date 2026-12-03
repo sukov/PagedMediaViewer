@@ -463,4 +463,163 @@ class PagedMediaViewerTests: XCTestCase {
         XCTAssertEqual(mediaView.layer.maskedCorners, [.layerMinXMaxYCorner])
         XCTAssertFalse(mediaView.clipsToBounds)
     }
+
+    // MARK: - Content mode on dismissal
+
+    private func makeDismissal(
+        from index: Int,
+        to thumbnail: UIView,
+        isInteractive: Bool,
+        prepare: (MockPagedMediaItem) -> Void = { _ in }
+    ) -> (driver: PagedMediaTransitionDriver, context: MockTransitionContext, mediaView: MockPagedMediaItem) {
+        let (window, presenter) = makeTransitionWindow()
+        presenter.view.addSubview(thumbnail)
+
+        let dataSource = ShapedSourceDataSource(originalView: thumbnail)
+        let viewer = PagedMediaViewController(initialIndex: index)
+        viewer.pagedMediaDataSource = dataSource
+        viewer.loadViewIfNeeded()
+
+        let mediaView = viewer.currentViewController!.mediaView as! MockPagedMediaItem
+        prepare(mediaView)
+
+        let containerView = UIView(frame: window.bounds)
+        window.addSubview(containerView)
+        let context = MockTransitionContext(containerView: containerView, from: viewer, to: presenter, isInteractive: isInteractive)
+        let driver = PagedMediaTransitionDriver(transitionDirection: .dismissal,
+                                                context: context,
+                                                panGestureRecognizer: UIPanGestureRecognizer())
+
+        return (driver, context, mediaView)
+    }
+
+    private func makeThumbnail(contentMode: UIView.ContentMode) -> UIView {
+        let thumbnail = UIView(frame: CGRect(x: 20, y: 100, width: 120, height: 90))
+        thumbnail.contentMode = contentMode
+
+        return thumbnail
+    }
+
+    private func waitForTransitionToLand() {
+        let landed = expectation(description: "transition completes")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { landed.fulfill() }
+        wait(for: [landed], timeout: 2)
+    }
+
+    func testDismissalGivesTheMediaTheContentModeOfAnAspectFillSource() {
+        let dismissal = makeDismissal(from: 1, to: makeThumbnail(contentMode: .scaleAspectFill), isInteractive: true) {
+            $0.contentMode = .scaleAspectFit
+        }
+
+        XCTAssertEqual(dismissal.mediaView.contentMode, .scaleAspectFill)
+
+        dismissal.driver.endInteraction()
+        waitForTransitionToLand()
+    }
+
+    func testDismissalGivesTheMediaTheContentModeOfAnAspectFitSource() {
+        let dismissal = makeDismissal(from: 1, to: makeThumbnail(contentMode: .scaleAspectFit), isInteractive: true) {
+            $0.contentMode = .scaleAspectFill
+        }
+
+        XCTAssertEqual(dismissal.mediaView.contentMode, .scaleAspectFit)
+
+        dismissal.driver.endInteraction()
+        waitForTransitionToLand()
+    }
+
+    func testCancelledDismissalGivesTheMediaItsOwnContentModeBack() {
+        let dismissal = makeDismissal(from: 1, to: makeThumbnail(contentMode: .scaleAspectFill), isInteractive: true) {
+            $0.contentMode = .center
+        }
+
+        dismissal.driver.endInteraction()
+        waitForTransitionToLand()
+
+        XCTAssertEqual(dismissal.context.completedTransitions, [false])
+        XCTAssertEqual(dismissal.mediaView.contentMode, .center)
+    }
+
+    func testDismissalSnapshotOfAnAnimatedItemTakesTheSourceContentMode() {
+        let snapshot = UIGraphicsImageRenderer(size: CGSize(width: 40, height: 20)).image { _ in }
+        let dismissal = makeDismissal(from: 0, to: makeThumbnail(contentMode: .scaleAspectFill), isInteractive: false) {
+            $0.contentMode = .scaleAspectFit
+            $0.animatedItemSnapshotAtCurrentTime = snapshot
+        }
+
+        let snapshotView = dismissal.context.containerView.subviews
+            .compactMap { $0 as? UIImageView }
+            .first { $0.image === snapshot }
+
+        XCTAssertNotNil(snapshotView, "the animated item was not replaced by its snapshot")
+        XCTAssertEqual(snapshotView?.contentMode, .scaleAspectFill)
+        XCTAssertNil(dismissal.mediaView.superview)
+
+        waitForTransitionToLand()
+    }
+
+    // MARK: - Presenter's view after a dismissal
+
+    /// A window in the app's scene, so UIKit runs real presentations in it.
+    private func makePresentationWindow() throws -> (UIWindow, UIViewController) {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        let root = UIViewController()
+        window.rootViewController = root
+        window.makeKeyAndVisible()
+
+        return (window, root)
+    }
+
+    private func present(_ viewController: UIViewController, from presenter: UIViewController) {
+        let presented = expectation(description: "presentation completes")
+        presenter.present(viewController, animated: true) { presented.fulfill() }
+        wait(for: [presented], timeout: 5)
+    }
+
+    /// Opens the viewer from a thumbnail in `presenter` and closes it again.
+    private func presentAndDismissViewer(from presenter: UIViewController) {
+        let thumbnail = UIView(frame: CGRect(x: 20, y: 100, width: 120, height: 90))
+        thumbnail.backgroundColor = .red
+        presenter.view.addSubview(thumbnail)
+
+        let dataSource = ShapedSourceDataSource(originalView: thumbnail)
+        let viewer = PagedMediaViewController(initialIndex: 1)
+        viewer.pagedMediaDataSource = dataSource
+        present(viewer, from: presenter)
+
+        let dismissed = expectation(description: "dismissal completes")
+        viewer.dismiss(animated: true) { dismissed.fulfill() }
+        wait(for: [dismissed], timeout: 5)
+    }
+
+    func testDismissalLeavesAFullScreenPresentersViewInPlace() throws {
+        let (window, root) = try makePresentationWindow()
+        defer { window.isHidden = true }
+        let superview = root.view.superview
+        let frame = root.view.frame
+
+        presentAndDismissViewer(from: root)
+
+        XCTAssertTrue(root.view.superview === superview)
+        XCTAssertTrue(root.view.window === window)
+        XCTAssertEqual(root.view.frame, frame)
+    }
+
+    func testDismissalLeavesASheetPresentersViewInItsSheet() throws {
+        let (window, root) = try makePresentationWindow()
+        defer { window.isHidden = true }
+
+        let sheet = UIViewController()
+        sheet.modalPresentationStyle = .pageSheet
+        present(sheet, from: root)
+        let superview = sheet.view.superview
+        let frame = sheet.view.frame
+
+        presentAndDismissViewer(from: sheet)
+
+        XCTAssertTrue(sheet.view.superview === superview, "the sheet's content was moved out of the sheet")
+        XCTAssertTrue(sheet.view.window === window)
+        XCTAssertEqual(sheet.view.frame, frame)
+    }
 }
