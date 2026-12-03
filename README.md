@@ -124,7 +124,21 @@ ScrollView {
 
 ## Installation
 
+### Swift Package Manager
+
+The [Swift Package Manager](https://swift.org/package-manager/) is a tool for automating the distribution of Swift code and is integrated into the `swift` compiler. 
+
+Once you have your Swift package set up, adding `PagedMediaViewer` as a dependency is as easy as adding it to the `dependencies` value of your `Package.swift`.
+
+```swift
+dependencies: [
+    .package(url: "https://github.com/sukov/PagedMediaViewer.git", .upToNextMajor(from: "1.1.1"))
+]
+```
+
 ### CocoaPods
+
+CocoaPods Trunk became read-only on December 2nd 2026 and no longer accepts new versions, so **1.1.0 is the last version of PagedMediaViewer published to CocoaPods**. Newer versions are available through the Swift Package Manager.
 
 [CocoaPods](http://cocoapods.org) is a dependency manager for Cocoa projects. You can install it with the following command:
 
@@ -140,7 +154,7 @@ platform :ios, '13.0'
 use_frameworks!
 
 target '<Your Target Name>' do
-    pod 'PagedMediaViewer'
+    pod 'PagedMediaViewer', '1.1.0'
 end
 ```
 
@@ -150,16 +164,10 @@ Then, run the following command:
 $ pod install
 ```
 
-### Swift Package Manager
+To use a newer version with CocoaPods, point the pod at its tag instead:
 
-The [Swift Package Manager](https://swift.org/package-manager/) is a tool for automating the distribution of Swift code and is integrated into the `swift` compiler. 
-
-Once you have your Swift package set up, adding `PagedMediaViewer` as a dependency is as easy as adding it to the `dependencies` value of your `Package.swift`.
-
-```swift
-dependencies: [
-    .package(url: "https://github.com/sukov/PagedMediaViewer.git", .upToNextMajor(from: "1.1.1"))
-]
+```ruby
+pod 'PagedMediaViewer', :git => 'https://github.com/sukov/PagedMediaViewer.git', :tag => '1.1.1'
 ```
 
 ## Author
