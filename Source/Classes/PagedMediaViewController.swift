@@ -18,7 +18,7 @@ public protocol PagedMediaDataSource: AnyObject {
     func pagedMediaViewController(_ pagedMediaViewController: PagedMediaViewController, pagedMediaViewForItemAt index: Int) -> PagedMediaItem
     /// Provides the original view for the given index. Used for transition animations.
     func pagedMediaViewController(_ pagedMediaViewController: PagedMediaViewController, originalViewForItemAt index: Int) -> UIView
-    /// Optional method for providing the original position without a backing view, e.g. for SwiftUI. Defaults to the frame of `originalViewForItemAt`.
+    /// Optional method for providing the original position without a backing view, e.g. for SwiftUI. Defaults to the frame, corners and content mode of `originalViewForItemAt`.
     func pagedMediaViewController(_ pagedMediaViewController: PagedMediaViewController, originalSourceForItemAt index: Int) -> PagedMediaSource
     /// Optional method for specifying the original image for the view or a snapshot. By default `PagedMediaTransitionDriver` will create a snapshot from the original view.
     func pagedMediaViewController(_ pagedMediaViewController: PagedMediaViewController, transitionImageForItemAt index: Int) -> UIImage?

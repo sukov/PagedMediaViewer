@@ -1,8 +1,8 @@
 # PagedMediaViewer
 
-[![Version](https://img.shields.io/cocoapods/v/PagedMediaViewer.svg?style=flat)](https://cocoapods.org/pods/PagedMediaViewer)
+[![Version](https://img.shields.io/github/v/release/sukov/PagedMediaViewer?style=flat&label=version)](https://github.com/sukov/PagedMediaViewer/releases/latest)
 [![License](https://img.shields.io/cocoapods/l/PagedMediaViewer.svg?style=flat)](https://cocoapods.org/pods/PagedMediaViewer)
-[![Language Swift](https://img.shields.io/badge/Language-Swift%205.5_6.2-orange.svg?style=flat)](https://swift.org)
+[![Language Swift](https://img.shields.io/badge/Language-Swift%205.6_6.2-orange.svg?style=flat)](https://swift.org)
 [![Platform](https://img.shields.io/cocoapods/p/PagedMediaViewer.svg?style=flat)](https://cocoapods.org/pods/PagedMediaViewer)
 [![Swift Package Manager](https://img.shields.io/badge/Swift_Package_Manager-compatible-orange?style=flat)](https://www.swift.org/package-manager)
 
@@ -11,6 +11,7 @@
 PagedMediaViewer is an elegant media display library, comparable to native Photos app, supporting both images and videos.
 
   - [x] Smooth thumbnail-to-fullscreen interactive transition with return animation
+  - [x] UIKit and SwiftUI support
   - [x] Fullscreen display of any custom (media) view conforming to `PagedMediaItem` protocol
   - [x] Configurable header, footer, and playback controls
   - [x] Double tap & pinch to zoom with auto-hiding UI elements
@@ -29,6 +30,13 @@ The previews are from the example project. To run the example project, clone the
 ## Usage 
 
 ### Quick Start
+
+```Swift
+let viewer = PagedMediaViewController(initialIndex: index)
+viewer.pagedMediaDataSource = self
+viewer.pagedMediaDelegate = self // optional
+present(viewer, animated: true)
+```
 
 Check [PagedMediaViewControllerExample.swift](Example/PagedMediaViewer/PagedMediaViewControllerExample.swift) `PagedMediaDataSource` and `PagedMediaDelegate` implementation from the Example project.
 
@@ -63,12 +71,34 @@ public protocol PagedMediaDataSource: AnyObject {
     func pagedMediaViewController(_ pagedMediaViewController: PagedMediaViewController, pagedMediaViewForItemAt index: Int) -> PagedMediaItem
     /// Provides the original view for the given index. Used for transition animations.
     func pagedMediaViewController(_ pagedMediaViewController: PagedMediaViewController, originalViewForItemAt index: Int) -> UIView
-    /// Optional method for providing the original position without a backing view, e.g. for SwiftUI. Defaults to the frame of `originalViewForItemAt`.
+    /// Optional method for providing the original position without a backing view, e.g. for SwiftUI. Defaults to the frame, corners and content mode of `originalViewForItemAt`.
     func pagedMediaViewController(_ pagedMediaViewController: PagedMediaViewController, originalSourceForItemAt index: Int) -> PagedMediaSource
     /// Optional method for specifying the original image for the view or a snapshot. By default `PagedMediaTransitionDriver` will create a snapshot from the original view.
     func pagedMediaViewController(_ pagedMediaViewController: PagedMediaViewController, transitionImageForItemAt index: Int) -> UIImage?
 }
 ```
+
+### PagedMediaSource
+
+Original position of a media item, used by the presentation and dismissal transitions. By default it is created from `originalViewForItemAt`. Return your own from `originalSourceForItemAt` when there is no backing view or the view's shape differs from what is displayed.
+
+```Swift
+public struct PagedMediaSource {
+    /// Frame of the item in window coordinates.
+    public let frameInWindow: CGRect
+    /// Corner radius the item is displayed with. The transition rounds the media to it at the source end. Defaults to `0`.
+    public let cornerRadius: CGFloat
+    /// Corners `cornerRadius` applies to. Defaults to all corners.
+    public let maskedCorners: CACornerMask
+    /// How the item fills its frame. `.scaleAspectFill` keeps a cropped thumbnail cropped at the source end of the transition. Defaults to `.scaleAspectFit`.
+    public let contentMode: UIView.ContentMode
+    /// Hides the item while the transition animates it and reveals it once done.
+    public let setHidden: (Bool) -> Void
+}
+```
+
+- On dismissal the media item takes the source's `contentMode`, so closing into a cropped thumbnail needs a media item that honours `contentMode`, e.g. a `UIImageView`.
+- The presenting view controller stays in place while the viewer is shown, so it gets no `viewWillAppear` / `viewDidAppear` when the viewer closes. Use `didDismissToOriginalViewAt` instead.
 
 ### PagedMediaDelegate protocol
 
@@ -118,8 +148,8 @@ ScrollView {
 ## Requirements
 
 - iOS 13.0+
-- Xcode 13.0+
-- Swift 5.5+
+- Xcode 13.3+
+- Swift 5.6+
 
 
 ## Installation
@@ -138,33 +168,7 @@ dependencies: [
 
 ### CocoaPods
 
-CocoaPods Trunk became read-only on December 2nd 2026 and no longer accepts new versions, so **1.1.0 is the last version of PagedMediaViewer published to CocoaPods**. Newer versions are available through the Swift Package Manager.
-
-[CocoaPods](http://cocoapods.org) is a dependency manager for Cocoa projects. You can install it with the following command:
-
-```bash
-$ gem install cocoapods
-```
-
-To integrate PagedMediaViewer into your Xcode project using CocoaPods, specify it in your `Podfile`:
-
-```ruby
-source 'https://github.com/CocoaPods/Specs.git'
-platform :ios, '13.0'
-use_frameworks!
-
-target '<Your Target Name>' do
-    pod 'PagedMediaViewer', '1.1.0'
-end
-```
-
-Then, run the following command:
-
-```bash
-$ pod install
-```
-
-To use a newer version with CocoaPods, point the pod at its tag instead:
+CocoaPods Trunk is read-only since December 2nd 2026, so 1.1.0 is the last version published there. Newer versions are installed by tag in your `Podfile`:
 
 ```ruby
 pod 'PagedMediaViewer', :git => 'https://github.com/sukov/PagedMediaViewer.git', :tag => '1.1.1'
