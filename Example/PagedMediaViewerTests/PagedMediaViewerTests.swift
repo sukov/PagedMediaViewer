@@ -6,6 +6,7 @@
 //
 
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
 import XCTest
 @testable import PagedMediaViewer
 
@@ -94,7 +95,59 @@ class ShapedSourceDataSource: MockPagedMediaDataSource {
     }
 }
 
+class SizedMediaItem: UIImageView, PagedMediaItem {
+    var paused: Bool = false
+    let isAnimated: Bool = false
+
+    init(size: CGSize) {
+        super.init(image: UIGraphicsImageRenderer(size: size).image { _ in })
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+}
+
+class SizedItemDataSource: ShapedSourceDataSource {
+    override func pagedMediaViewController(_ pagedMediaViewController: PagedMediaViewController, pagedMediaViewForItemAt index: Int) -> PagedMediaItem {
+        return SizedMediaItem(size: CGSize(width: 300, height: 200))
+    }
+}
+
+/// A pan gesture the tests move by hand.
+class ScriptedPanGestureRecognizer: UIPanGestureRecognizer {
+    var scriptedState: UIGestureRecognizer.State = .possible
+    var scriptedTranslation: CGPoint = .zero
+    var scriptedVelocity: CGPoint = .zero
+    var scriptedLocation: CGPoint = .zero
+    private weak var target: AnyObject?
+    private var action: Selector?
+
+    override var state: UIGestureRecognizer.State {
+        get { scriptedState }
+        set { scriptedState = newValue }
+    }
+
+    override func addTarget(_ target: Any, action: Selector) {
+        self.target = target as AnyObject
+        self.action = action
+    }
+
+    override func translation(in view: UIView?) -> CGPoint { scriptedTranslation }
+    override func setTranslation(_ translation: CGPoint, in view: UIView?) { scriptedTranslation = translation }
+    override func velocity(in view: UIView?) -> CGPoint { scriptedVelocity }
+    override func location(in view: UIView?) -> CGPoint { scriptedLocation }
+
+    func send(_ state: UIGestureRecognizer.State) {
+        scriptedState = state
+        guard let target, let action else { return }
+
+        _ = target.perform(action, with: self)
+    }
+}
+
 class MockTransitionContext: NSObject, UIViewControllerContextTransitioning {
+    var onCompletion: (() -> Void)?
     let containerView: UIView
     let isAnimated = true
     let isInteractive: Bool
@@ -116,6 +169,7 @@ class MockTransitionContext: NSObject, UIViewControllerContextTransitioning {
     func pauseInteractiveTransition() {}
 
     func completeTransition(_ didComplete: Bool) {
+        onCompletion?()
         completedTransitions.append(didComplete)
     }
 
@@ -621,5 +675,56 @@ class PagedMediaViewerTests: XCTestCase {
         XCTAssertTrue(sheet.view.superview === superview, "the sheet's content was moved out of the sheet")
         XCTAssertTrue(sheet.view.window === window)
         XCTAssertEqual(sheet.view.frame, frame)
+    }
+
+    // MARK: - Released dismissal
+
+    /// Drags a dismissal down by `fraction` of the way and lets go at rest, in a window that renders so the animations take their time.
+    /// Returns how opaque the viewer still was when the transition completed.
+    private func viewerOpacityWhenAReleasedDismissalCompletes(draggedTo fraction: CGFloat) throws -> Float? {
+        let (window, presenter) = try makePresentationWindow()
+        defer { window.isHidden = true }
+        let thumbnail = makeThumbnail(contentMode: .scaleAspectFit)
+        presenter.view.addSubview(thumbnail)
+
+        let dataSource = SizedItemDataSource(originalView: thumbnail)
+        let viewer = PagedMediaViewController(initialIndex: 1)
+        viewer.pagedMediaDataSource = dataSource
+        viewer.loadViewIfNeeded()
+
+        let containerView = UIView(frame: window.bounds)
+        window.addSubview(containerView)
+        viewer.view.frame = containerView.bounds
+        containerView.addSubview(viewer.view)
+        viewer.view.layoutIfNeeded()
+
+        let pan = ScriptedPanGestureRecognizer()
+        pan.scriptedLocation = containerView.center
+        let context = MockTransitionContext(containerView: containerView, from: viewer, to: presenter, isInteractive: true)
+        var opacity: Float?
+        context.onCompletion = { opacity = viewer.view.layer.presentation()?.opacity }
+        let driver = PagedMediaTransitionDriver(transitionDirection: .dismissal, context: context, panGestureRecognizer: pan)
+
+        pan.scriptedTranslation = CGPoint(x: 0, y: fraction * containerView.bounds.midY)
+        pan.send(.changed)
+        pan.send(.ended)
+        waitForTransitionToLand()
+
+        XCTAssertEqual(context.completedTransitions, [true])
+        XCTAssertNotNil(driver)
+
+        return opacity
+    }
+
+    func testDismissalReleasedHalfwayHasFadedOutWhenItCompletes() throws {
+        let opacity = try XCTUnwrap(viewerOpacityWhenAReleasedDismissalCompletes(draggedTo: 0.5))
+
+        XCTAssertLessThan(opacity, 0.05, "the viewer was cut off while still fading out")
+    }
+
+    func testDismissalReleasedLateHasFadedOutWhenItCompletes() throws {
+        let opacity = try XCTUnwrap(viewerOpacityWhenAReleasedDismissalCompletes(draggedTo: 0.7))
+
+        XCTAssertLessThan(opacity, 0.05, "the viewer was cut off while still fading out")
     }
 }
