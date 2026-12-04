@@ -452,7 +452,10 @@ class PagedMediaTransitionDriver: NSObject {
                                          transitionCompletion: @escaping (UIViewAnimatingPosition)->()) {
         let transitionDuration = PagedMediaTransitionDriver.animationDuration
 
-        transitionAnimator = UIViewPropertyAnimator(duration: transitionDuration, curve: .easeOut, animations: transitionAnimations)
+        // A gesture scrubs the animator linearly, and only a linear curve picks up from there with the duration it is given.
+        let curve: UIView.AnimationCurve = transitionContext.isInteractive ? .linear : .easeOut
+
+        transitionAnimator = UIViewPropertyAnimator(duration: transitionDuration, curve: curve, animations: transitionAnimations)
 
         transitionAnimatorCompletion = { [unowned self] (position) in
             guard transitionAnimatorDidExecuteEndCompletion == false else { return }
@@ -605,9 +608,7 @@ class PagedMediaTransitionDriver: NSObject {
     private func continueActiveAnimators(for position: UIViewAnimatingPosition) {
         guard let itemFrameAnimator = itemFrameAnimator else { return }
 
-        let remainingFraction = transitionAnimator.isReversed ? transitionAnimator.fractionComplete : 1 - transitionAnimator.fractionComplete
-        let remainingDuration = remainingFraction * transitionAnimator.duration
-        let durationFactor = remainingDuration > 0 ? itemFrameAnimator.duration / remainingDuration : 1
+        let durationFactor = itemFrameAnimator.duration / transitionAnimator.duration
         transitionAnimator.continueAnimation(withTimingParameters: nil, durationFactor: durationFactor)
         headerFooterAnimator.continueAnimation(withTimingParameters: nil, durationFactor: durationFactor)
 
