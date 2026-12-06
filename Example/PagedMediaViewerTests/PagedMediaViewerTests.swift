@@ -911,4 +911,47 @@ class PagedMediaViewerTests: XCTestCase {
 
         waitForTransitionToLand()
     }
+
+    // MARK: - Controls of an animated item
+
+    private func makeItemWithControls() throws -> (item: MockPagedMediaItem, controlsView: UIView) {
+        let item = MockPagedMediaItem(isAnimated: true, hasControls: true)
+
+        return (item, try XCTUnwrap(item.animatedItemControlsView))
+    }
+
+    func testPresentationStartsWithTheControlsFadedOut() throws {
+        let (window, presenter) = makeTransitionWindow()
+        let (item, controlsView) = try makeItemWithControls()
+        let (viewer, _, containerView) = makeViewer(of: item, in: window, presentedBy: presenter)
+        viewer.view.removeFromSuperview()
+        let context = MockTransitionContext(containerView: containerView, from: presenter, to: viewer, isInteractive: true)
+        let driver = PagedMediaTransitionDriver(transitionDirection: .presentation,
+                                                context: context,
+                                                panGestureRecognizer: UIPanGestureRecognizer())
+
+        XCTAssertEqual(controlsView.alpha, 0)
+        XCTAssertFalse(controlsView.isHidden)
+        XCTAssertNotNil(driver)
+    }
+
+    func testDismissalLeavesTheControlsInPlaceToFadeOut() throws {
+        let (window, presenter) = makeTransitionWindow()
+        let (item, controlsView) = try makeItemWithControls()
+        let (viewer, _, containerView) = makeViewer(of: item, in: window, presentedBy: presenter)
+        let context = MockTransitionContext(containerView: containerView, from: viewer, to: presenter, isInteractive: true)
+        let driver = PagedMediaTransitionDriver(transitionDirection: .dismissal,
+                                                context: context,
+                                                panGestureRecognizer: UIPanGestureRecognizer())
+
+        XCTAssertFalse(controlsView.isHidden, "the controls were taken away at once")
+        XCTAssertEqual(controlsView.alpha, 1)
+
+        driver.endInteraction()
+        waitForTransitionToLand()
+
+        XCTAssertEqual(context.completedTransitions, [false])
+        XCTAssertFalse(controlsView.isHidden)
+        XCTAssertEqual(controlsView.alpha, 1)
+    }
 }

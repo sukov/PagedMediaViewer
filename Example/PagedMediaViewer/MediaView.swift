@@ -177,6 +177,12 @@ class MediaView: UIView, PagedMediaItem {
 
     private func configureForVideo(asset: PHAsset, targetSize: CGSize) {
         controlsView.isHidden = false
+
+        if isFullScreen {
+            // Playback starts once the viewer has opened, the button fades in with it
+            controlsView.playPauseButton.setImage(UIImage(systemName: "pause.fill"), for: .normal)
+        }
+
         requestPosterImage(for: asset, targetSize: targetSize)
 
         // Always setup video player (not just in full-screen)

@@ -152,8 +152,9 @@ class PagedMediaTransitionDriver: NSObject {
         pagedMediaViewController.headerViewContainer.alpha = 0
         pagedMediaViewController.footerViewContainer.alpha = 0
 
-        // Hide animated controls
-        currentMediaViewController.mediaView.animatedItemControlsView?.isHidden = true
+        if transitionDirection == .presentation {
+            currentMediaViewController.mediaView.animatedItemControlsView?.alpha = 0
+        }
 
         transitionContext.containerView.layoutIfNeeded()
     }
@@ -313,7 +314,6 @@ class PagedMediaTransitionDriver: NSObject {
         currentMediaViewController.mediaView.alpha = 1
         pagedMediaViewController.headerViewContainer.alpha = 1
         pagedMediaViewController.footerViewContainer.alpha = 1
-        currentMediaViewController.mediaView.animatedItemControlsView?.isHidden = false
 
         // Remove tap stealing view
         tapStealingView.removeFromSuperview()
@@ -323,6 +323,8 @@ class PagedMediaTransitionDriver: NSObject {
         interactiveItem.headerFooterViews.forEach { $0.removeFromSuperview() }
 
         if transitionDirection == .presentation {
+            currentMediaViewController.mediaView.animatedItemControlsView?.alpha = 1
+
             if let transitionView = interactiveItem.mediaView {
                 currentMediaViewController.coverMediaUntilReady(with: transitionView)
             }
@@ -478,6 +480,7 @@ class PagedMediaTransitionDriver: NSObject {
 
             let targetAlpha: CGFloat = (self.transitionDirection == .presentation) ? 1 : 0
             item.headerFooterViews.forEach { $0.alpha = targetAlpha }
+            self.currentMediaViewController.mediaView.animatedItemControlsView?.alpha = targetAlpha
         }
 
         headerFooterAnimator.scrubsLinearly = false
