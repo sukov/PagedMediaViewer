@@ -164,7 +164,7 @@ Once you have your Swift package set up, adding `PagedMediaViewer` as a dependen
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/sukov/PagedMediaViewer.git", .upToNextMajor(from: "1.1.2"))
+    .package(url: "https://github.com/sukov/PagedMediaViewer.git", .upToNextMajor(from: "1.2.0"))
 ]
 ```
 
@@ -173,7 +173,7 @@ dependencies: [
 CocoaPods Trunk is read-only since December 2nd 2026, so 1.1.0 is the last version published there. Newer versions are installed by tag in your `Podfile`:
 
 ```ruby
-pod 'PagedMediaViewer', :git => 'https://github.com/sukov/PagedMediaViewer.git', :tag => '1.1.2'
+pod 'PagedMediaViewer', :git => 'https://github.com/sukov/PagedMediaViewer.git', :tag => '1.2.0'
 ```
 
 ## Author
