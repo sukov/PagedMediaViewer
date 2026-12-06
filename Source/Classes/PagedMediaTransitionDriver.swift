@@ -27,6 +27,7 @@ class PagedMediaTransitionDriver: NSObject {
     private var mediaViewCornerRadius: CGFloat = 0
     private var mediaViewMaskedCorners: CACornerMask = .allCorners
     private var mediaViewContentMode: UIView.ContentMode = .scaleAspectFit
+    private var snapshotContentView: UIView?
 
     // MARK: - PagedMediaViewController Properties
 
@@ -34,7 +35,8 @@ class PagedMediaTransitionDriver: NSObject {
     private let currentMediaViewController: MediaViewController
     private let originalSource: PagedMediaSource
     private let transitionEndpoints: (from: PagedMediaTransitionEndpoint, to: PagedMediaTransitionEndpoint)
-    private let presentationTransitionImage: UIImage?
+    private lazy var presentationTransitionImage: UIImage? = pagedMediaViewController.pagedMediaDataSource?
+        .pagedMediaViewController(pagedMediaViewController, transitionImageForItemAt: currentMediaViewController.index)
 
     // MARK: - Computed Properties
 
@@ -74,10 +76,6 @@ class PagedMediaTransitionDriver: NSObject {
             originalSource: originalSource,
             currentMediaViewController: currentMediaVC,
             direction: transitionDirection
-        )
-        self.presentationTransitionImage = Self.getPresentationTransitionImage(
-            from: pagedMediaVC,
-            at: currentMediaVC.index
         )
 
         super.init()
@@ -154,8 +152,9 @@ class PagedMediaTransitionDriver: NSObject {
         pagedMediaViewController.headerViewContainer.alpha = 0
         pagedMediaViewController.footerViewContainer.alpha = 0
 
-        // Hide animated controls
-        currentMediaViewController.mediaView.animatedItemControlsView?.isHidden = true
+        if transitionDirection == .presentation {
+            currentMediaViewController.mediaView.animatedItemControlsView?.alpha = 0
+        }
 
         transitionContext.containerView.layoutIfNeeded()
     }
@@ -207,14 +206,6 @@ class PagedMediaTransitionDriver: NSObject {
         } else {
             return (.view(currentMediaViewController.mediaView), .source(originalSource))
         }
-    }
-
-    private static func getPresentationTransitionImage(
-        from pagedMediaVC: PagedMediaViewController,
-        at index: Int
-    ) -> UIImage? {
-        return pagedMediaVC.pagedMediaDataSource?
-            .pagedMediaViewController(pagedMediaVC, transitionImageForItemAt: index)
     }
 
     private func createTransitionMediaView(for item: PagedMediaTransitionItem, in containerView: UIView) -> UIView {
@@ -323,7 +314,6 @@ class PagedMediaTransitionDriver: NSObject {
         currentMediaViewController.mediaView.alpha = 1
         pagedMediaViewController.headerViewContainer.alpha = 1
         pagedMediaViewController.footerViewContainer.alpha = 1
-        currentMediaViewController.mediaView.animatedItemControlsView?.isHidden = false
 
         // Remove tap stealing view
         tapStealingView.removeFromSuperview()
@@ -333,7 +323,11 @@ class PagedMediaTransitionDriver: NSObject {
         interactiveItem.headerFooterViews.forEach { $0.removeFromSuperview() }
 
         if transitionDirection == .presentation {
-            interactiveItem.mediaView?.removeFromSuperview()
+            currentMediaViewController.mediaView.animatedItemControlsView?.alpha = 1
+
+            if let transitionView = interactiveItem.mediaView {
+                currentMediaViewController.coverMediaUntilReady(with: transitionView)
+            }
         } else {
             if position == .end {
                 interactiveItem.mediaView?.removeFromSuperview()
@@ -486,6 +480,7 @@ class PagedMediaTransitionDriver: NSObject {
 
             let targetAlpha: CGFloat = (self.transitionDirection == .presentation) ? 1 : 0
             item.headerFooterViews.forEach { $0.alpha = targetAlpha }
+            self.currentMediaViewController.mediaView.animatedItemControlsView?.alpha = targetAlpha
         }
 
         headerFooterAnimator.scrubsLinearly = false
@@ -544,7 +539,7 @@ class PagedMediaTransitionDriver: NSObject {
         handleMediaItemPausing(for: toPosition)
 
         if shouldReplaceAnimatedMediaView(for: toPosition) {
-            replaceAnimatedMediaViewWithSnapshotImageView()
+            replaceAnimatedMediaViewWithSnapshot()
         }
 
         animateItemFrames(to: toPosition)
@@ -576,6 +571,13 @@ class PagedMediaTransitionDriver: NSObject {
             guard let item = self.interactiveItem else { return }
             item.mediaView?.frame = (position == .end ? item.targetFrame : item.initialFrame)!
             item.mediaView?.layer.cornerRadius = (position == .end ? item.targetCornerRadius : item.initialCornerRadius)
+
+            if
+                let snapshotContentView = self.snapshotContentView,
+                let targetSize = item.targetFrame?.size
+            {
+                snapshotContentView.frame = self.frameForSnapshotContent(ofSize: snapshotContentView.bounds.size, in: targetSize)
+            }
         }
 
         itemFrameAnimator.startAnimation()
@@ -620,22 +622,52 @@ class PagedMediaTransitionDriver: NSObject {
         }
     }
 
-    private func replaceAnimatedMediaViewWithSnapshotImageView() {
+    private func replaceAnimatedMediaViewWithSnapshot() {
         guard
             let mediaItem = interactiveItem?.mediaView as? PagedMediaItem,
-            mediaItem.isAnimated,
-            let snapshotImage = mediaItem.animatedItemSnapshotAtCurrentTime
+            mediaItem.isAnimated
         else { return }
 
-        let snapshotView = UIImageView(image: snapshotImage)
+        let snapshotView: UIView
+
+        if let snapshotImage = mediaItem.animatedItemSnapshotAtCurrentTime {
+            let imageView = UIImageView(image: snapshotImage)
+            imageView.contentMode = originalSource.contentMode
+            snapshotView = imageView
+        } else if let contentView = mediaItem.snapshotView(afterScreenUpdates: false) {
+            // A snapshot view stretches to its frame, so it sits in a clipping view and keeps the item's shape itself.
+            contentView.frame = mediaItem.bounds
+            snapshotView = UIView()
+            snapshotView.addSubview(contentView)
+            snapshotContentView = contentView
+        } else {
+            return
+        }
+
         snapshotView.frame = mediaItem.frame
-        snapshotView.contentMode = originalSource.contentMode
         snapshotView.clipsToBounds = true
         snapshotView.layer.cornerRadius = mediaItem.layer.cornerRadius
         snapshotView.layer.maskedCorners = mediaItem.layer.maskedCorners
         transitionContext.containerView.addSubview(snapshotView)
         interactiveItem?.mediaView = snapshotView
         mediaItem.removeFromSuperview()
+    }
+
+    private func frameForSnapshotContent(ofSize size: CGSize, in boundsSize: CGSize) -> CGRect {
+        guard
+            size.width > 0,
+            size.height > 0
+        else { return CGRect(origin: .zero, size: boundsSize) }
+
+        let widthScale = boundsSize.width / size.width
+        let heightScale = boundsSize.height / size.height
+        let scale = originalSource.contentMode == .scaleAspectFill ? max(widthScale, heightScale) : min(widthScale, heightScale)
+        let scaledSize = CGSize(width: size.width * scale, height: size.height * scale)
+
+        return CGRect(x: (boundsSize.width - scaledSize.width) / 2,
+                      y: (boundsSize.height - scaledSize.height) / 2,
+                      width: scaledSize.width,
+                      height: scaledSize.height)
     }
 
     // MARK: - Property Animator Factory

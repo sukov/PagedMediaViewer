@@ -50,10 +50,12 @@ public protocol PagedMediaItem: UIView {
     var paused: Bool { get set }
     /// Whether the item is animated (video, gif, etc) or static (image, etc).
     var isAnimated: Bool { get }
-    /// Used in the last part of the dismissal transition for animated items (if not `nil`) for smooth effect. Defaults to `nil`.
+    /// Used in the last part of the dismissal transition for animated items for smooth effect. Defaults to `nil`, which takes a snapshot of the item as it is displayed.
     var animatedItemSnapshotAtCurrentTime: UIImage? { get }
     /// Controls for play/pause and scrubbing.  Defaults to `nil`.
     var animatedItemControlsView: UIView? { get }
+    /// Whether the item has its content on screen. The presentation transition keeps its image over the item until it does. Defaults to `true`.
+    var isReadyForDisplay: Bool { get }
 }
 ```
 
@@ -162,7 +164,7 @@ Once you have your Swift package set up, adding `PagedMediaViewer` as a dependen
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/sukov/PagedMediaViewer.git", .upToNextMajor(from: "1.1.2"))
+    .package(url: "https://github.com/sukov/PagedMediaViewer.git", .upToNextMajor(from: "1.2.0"))
 ]
 ```
 
@@ -171,7 +173,7 @@ dependencies: [
 CocoaPods Trunk is read-only since December 2nd 2026, so 1.1.0 is the last version published there. Newer versions are installed by tag in your `Podfile`:
 
 ```ruby
-pod 'PagedMediaViewer', :git => 'https://github.com/sukov/PagedMediaViewer.git', :tag => '1.1.2'
+pod 'PagedMediaViewer', :git => 'https://github.com/sukov/PagedMediaViewer.git', :tag => '1.2.0'
 ```
 
 ## Author

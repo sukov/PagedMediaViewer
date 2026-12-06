@@ -97,7 +97,8 @@ class ShapedSourceDataSource: MockPagedMediaDataSource {
 
 class SizedMediaItem: UIImageView, PagedMediaItem {
     var paused: Bool = false
-    let isAnimated: Bool = false
+    var isAnimated: Bool = false
+    var isReadyForDisplay: Bool = true
 
     init(size: CGSize) {
         super.init(image: UIGraphicsImageRenderer(size: size).image { _ in })
@@ -111,6 +112,36 @@ class SizedMediaItem: UIImageView, PagedMediaItem {
 class SizedItemDataSource: ShapedSourceDataSource {
     override func pagedMediaViewController(_ pagedMediaViewController: PagedMediaViewController, pagedMediaViewForItemAt index: Int) -> PagedMediaItem {
         return SizedMediaItem(size: CGSize(width: 300, height: 200))
+    }
+}
+
+/// Hands out one prepared item and counts the transition images it is asked for.
+class PreparedItemDataSource: PagedMediaDataSource {
+    let originalView: UIView
+    let item: PagedMediaItem
+    var transitionImage: UIImage?
+    private(set) var transitionImageRequests = 0
+
+    init(originalView: UIView, item: PagedMediaItem) {
+        self.originalView = originalView
+        self.item = item
+    }
+
+    func numberOfItems(in pagedMediaViewController: PagedMediaViewController) -> Int {
+        return 1
+    }
+
+    func pagedMediaViewController(_ pagedMediaViewController: PagedMediaViewController, pagedMediaViewForItemAt index: Int) -> PagedMediaItem {
+        return item
+    }
+
+    func pagedMediaViewController(_ pagedMediaViewController: PagedMediaViewController, originalViewForItemAt index: Int) -> UIView {
+        return originalView
+    }
+
+    func pagedMediaViewController(_ pagedMediaViewController: PagedMediaViewController, transitionImageForItemAt index: Int) -> UIImage? {
+        transitionImageRequests += 1
+        return transitionImage ?? originalView.snapshotImage()
     }
 }
 
@@ -192,6 +223,8 @@ class PagedMediaViewerTests: XCTestCase {
     var pagedMediaViewController: PagedMediaViewController!
     var mockDataSource: MockPagedMediaDataSource!
     var mockDelegate: MockPagedMediaDelegate!
+    /// The viewer holds its data source weakly
+    private var dataSourcesInUse: [PagedMediaDataSource] = []
 
     override func setUp() {
         super.setUp()
@@ -210,6 +243,7 @@ class PagedMediaViewerTests: XCTestCase {
         pagedMediaViewController = nil
         mockDataSource = nil
         mockDelegate = nil
+        dataSourcesInUse.removeAll()
         super.tearDown()
     }
 
@@ -295,6 +329,7 @@ class PagedMediaViewerTests: XCTestCase {
         // Test default implementations
         XCTAssertNil(mediaItem.animatedItemSnapshotAtCurrentTime)
         XCTAssertNil(mediaItem.animatedItemControlsView)
+        XCTAssertTrue(mediaItem.isReadyForDisplay)
     }
 
     // MARK: - UIView Extension Tests
@@ -726,5 +761,197 @@ class PagedMediaViewerTests: XCTestCase {
         let opacity = try XCTUnwrap(viewerOpacityWhenAReleasedDismissalCompletes(draggedTo: 0.7))
 
         XCTAssertLessThan(opacity, 0.05, "the viewer was cut off while still fading out")
+    }
+
+    // MARK: - Transition image
+
+    /// A viewer on one prepared item, laid out in a transition container the way UIKit hands it to the driver.
+    private func makeViewer(
+        of item: PagedMediaItem,
+        in window: UIWindow,
+        presentedBy presenter: UIViewController
+    ) -> (viewer: PagedMediaViewController, dataSource: PreparedItemDataSource, containerView: UIView) {
+        let thumbnail = makeThumbnail(contentMode: .scaleAspectFit)
+        presenter.view.addSubview(thumbnail)
+
+        let dataSource = PreparedItemDataSource(originalView: thumbnail, item: item)
+        dataSourcesInUse.append(dataSource)
+        let viewer = PagedMediaViewController(initialIndex: 0)
+        viewer.pagedMediaDataSource = dataSource
+        viewer.loadViewIfNeeded()
+
+        let containerView = UIView(frame: window.bounds)
+        window.addSubview(containerView)
+        viewer.view.frame = containerView.bounds
+        containerView.addSubview(viewer.view)
+        viewer.view.layoutIfNeeded()
+
+        return (viewer, dataSource, containerView)
+    }
+
+    func testDismissalOfASizedItemAsksForNoTransitionImage() {
+        let (window, presenter) = makeTransitionWindow()
+        let (viewer, dataSource, containerView) = makeViewer(of: SizedMediaItem(size: CGSize(width: 300, height: 200)),
+                                                             in: window,
+                                                             presentedBy: presenter)
+        let context = MockTransitionContext(containerView: containerView, from: viewer, to: presenter, isInteractive: true)
+        let driver = PagedMediaTransitionDriver(transitionDirection: .dismissal,
+                                                context: context,
+                                                panGestureRecognizer: UIPanGestureRecognizer())
+
+        XCTAssertEqual(dataSource.transitionImageRequests, 0)
+
+        driver.endInteraction()
+        waitForTransitionToLand()
+    }
+
+    func testDismissalOfAnItemWithoutASizeTakesItsShapeFromTheTransitionImage() {
+        let (window, presenter) = makeTransitionWindow()
+        let (viewer, dataSource, containerView) = makeViewer(of: MockPagedMediaItem(), in: window, presentedBy: presenter)
+        let context = MockTransitionContext(containerView: containerView, from: viewer, to: presenter, isInteractive: true)
+        let driver = PagedMediaTransitionDriver(transitionDirection: .dismissal,
+                                                context: context,
+                                                panGestureRecognizer: UIPanGestureRecognizer())
+
+        XCTAssertEqual(dataSource.transitionImageRequests, 1)
+
+        driver.endInteraction()
+        waitForTransitionToLand()
+    }
+
+    // MARK: - Item that is not ready
+
+    /// Presents a viewer on `item` for real and returns the view the transition left over the media, if any.
+    private func presentViewer(
+        of item: SizedMediaItem,
+        from presenter: UIViewController
+    ) throws -> (mediaViewController: MediaViewController, cover: () -> UIView?) {
+        let thumbnail = makeThumbnail(contentMode: .scaleAspectFit)
+        presenter.view.addSubview(thumbnail)
+
+        let transitionImage = UIGraphicsImageRenderer(size: CGSize(width: 60, height: 40)).image { _ in }
+        let dataSource = PreparedItemDataSource(originalView: thumbnail, item: item)
+        dataSource.transitionImage = transitionImage
+        dataSourcesInUse.append(dataSource)
+        let viewer = PagedMediaViewController(initialIndex: 0)
+        viewer.pagedMediaDataSource = dataSource
+        present(viewer, from: presenter)
+        addTeardownBlock { @MainActor in
+            presenter.dismiss(animated: false)
+        }
+
+        let mediaViewController = try XCTUnwrap(viewer.currentViewController)
+
+        return (mediaViewController, {
+            mediaViewController.view.subviews.first { ($0 as? UIImageView)?.image === transitionImage }
+        })
+    }
+
+    func testPresentationKeepsItsImageOverAnItemUntilItIsReady() throws {
+        let (window, root) = try makePresentationWindow()
+        defer { window.isHidden = true }
+        let item = SizedMediaItem(size: CGSize(width: 300, height: 200))
+        item.isReadyForDisplay = false
+
+        let (_, cover) = try presentViewer(of: item, from: root)
+
+        XCTAssertNotNil(cover(), "the transition's image left before the item had its content on screen")
+
+        item.isReadyForDisplay = true
+        waitForTransitionToLand()
+
+        XCTAssertNil(cover())
+    }
+
+    func testPresentationLeavesNoImageOverAReadyItem() throws {
+        let (window, root) = try makePresentationWindow()
+        defer { window.isHidden = true }
+
+        let (_, cover) = try presentViewer(of: SizedMediaItem(size: CGSize(width: 300, height: 200)), from: root)
+
+        XCTAssertNil(cover())
+    }
+
+    func testTakingTheMediaOutRemovesTheImageOverAnItemThatIsNotReady() throws {
+        let (window, root) = try makePresentationWindow()
+        defer { window.isHidden = true }
+        let item = SizedMediaItem(size: CGSize(width: 300, height: 200))
+        item.isReadyForDisplay = false
+
+        let (mediaViewController, cover) = try presentViewer(of: item, from: root)
+        _ = mediaViewController.detachMediaView()
+
+        XCTAssertNil(cover())
+
+        mediaViewController.attachMediaView()
+    }
+
+    // MARK: - Animated item on dismissal
+
+    func testDismissalOfAnAnimatedItemWithoutASnapshotImageAnimatesASnapshotOfIt() throws {
+        let (window, presenter) = try makePresentationWindow()
+        defer { window.isHidden = true }
+        let item = SizedMediaItem(size: CGSize(width: 300, height: 200))
+        item.isAnimated = true
+        let (viewer, _, containerView) = makeViewer(of: item, in: window, presentedBy: presenter)
+        defer { containerView.removeFromSuperview() }
+
+        // The snapshot is taken from what is on screen
+        let rendered = expectation(description: "the item is on screen")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { rendered.fulfill() }
+        wait(for: [rendered], timeout: 2)
+
+        let context = MockTransitionContext(containerView: containerView, from: viewer, to: presenter, isInteractive: false)
+        let driver = PagedMediaTransitionDriver(transitionDirection: .dismissal,
+                                                context: context,
+                                                panGestureRecognizer: UIPanGestureRecognizer())
+
+        XCTAssertNil(item.superview, "the animated item was animated itself instead of a snapshot of it")
+        XCTAssertNotNil(driver)
+
+        waitForTransitionToLand()
+    }
+
+    // MARK: - Controls of an animated item
+
+    private func makeItemWithControls() throws -> (item: MockPagedMediaItem, controlsView: UIView) {
+        let item = MockPagedMediaItem(isAnimated: true, hasControls: true)
+
+        return (item, try XCTUnwrap(item.animatedItemControlsView))
+    }
+
+    func testPresentationStartsWithTheControlsFadedOut() throws {
+        let (window, presenter) = makeTransitionWindow()
+        let (item, controlsView) = try makeItemWithControls()
+        let (viewer, _, containerView) = makeViewer(of: item, in: window, presentedBy: presenter)
+        viewer.view.removeFromSuperview()
+        let context = MockTransitionContext(containerView: containerView, from: presenter, to: viewer, isInteractive: true)
+        let driver = PagedMediaTransitionDriver(transitionDirection: .presentation,
+                                                context: context,
+                                                panGestureRecognizer: UIPanGestureRecognizer())
+
+        XCTAssertEqual(controlsView.alpha, 0)
+        XCTAssertFalse(controlsView.isHidden)
+        XCTAssertNotNil(driver)
+    }
+
+    func testDismissalLeavesTheControlsInPlaceToFadeOut() throws {
+        let (window, presenter) = makeTransitionWindow()
+        let (item, controlsView) = try makeItemWithControls()
+        let (viewer, _, containerView) = makeViewer(of: item, in: window, presentedBy: presenter)
+        let context = MockTransitionContext(containerView: containerView, from: viewer, to: presenter, isInteractive: true)
+        let driver = PagedMediaTransitionDriver(transitionDirection: .dismissal,
+                                                context: context,
+                                                panGestureRecognizer: UIPanGestureRecognizer())
+
+        XCTAssertFalse(controlsView.isHidden, "the controls were taken away at once")
+        XCTAssertEqual(controlsView.alpha, 1)
+
+        driver.endInteraction()
+        waitForTransitionToLand()
+
+        XCTAssertEqual(context.completedTransitions, [false])
+        XCTAssertFalse(controlsView.isHidden)
+        XCTAssertEqual(controlsView.alpha, 1)
     }
 }
