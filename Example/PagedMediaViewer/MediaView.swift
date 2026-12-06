@@ -80,6 +80,10 @@ class MediaView: UIView, PagedMediaItem {
         isAnimated ? controlsView : nil
     }
 
+    var isReadyForDisplay: Bool {
+        isAnimated ? playerLayer?.isReadyForDisplay == true : imageView.image != nil
+    }
+
     override init(frame: CGRect) {
         imageView = UIImageView(frame: frame)
         imageView.contentMode = .scaleAspectFit

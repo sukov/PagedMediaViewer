@@ -322,7 +322,9 @@ class PagedMediaTransitionDriver: NSObject {
         interactiveItem.headerFooterViews.forEach { $0.removeFromSuperview() }
 
         if transitionDirection == .presentation {
-            interactiveItem.mediaView?.removeFromSuperview()
+            if let transitionView = interactiveItem.mediaView {
+                currentMediaViewController.coverMediaUntilReady(with: transitionView)
+            }
         } else {
             if position == .end {
                 interactiveItem.mediaView?.removeFromSuperview()

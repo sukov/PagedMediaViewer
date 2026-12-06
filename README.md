@@ -54,6 +54,8 @@ public protocol PagedMediaItem: UIView {
     var animatedItemSnapshotAtCurrentTime: UIImage? { get }
     /// Controls for play/pause and scrubbing.  Defaults to `nil`.
     var animatedItemControlsView: UIView? { get }
+    /// Whether the item has its content on screen. The presentation transition keeps its image over the item until it does. Defaults to `true`.
+    var isReadyForDisplay: Bool { get }
 }
 ```
 

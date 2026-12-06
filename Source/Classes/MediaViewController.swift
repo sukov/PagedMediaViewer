@@ -33,6 +33,8 @@ class MediaViewController: UIViewController {
     private var controlsViewBottomConstraint: NSLayoutConstraint?
 
     private var userDidZoom = false
+    private var transitionCoverView: UIView?
+    private var transitionCoverDisplayLink: CADisplayLink?
 
     private let scrollView = UIScrollView()
 
@@ -82,6 +84,13 @@ class MediaViewController: UIViewController {
         }
 
         mediaView.paused = true
+        removeTransitionCover()
+    }
+
+    override func viewWillTransition(to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator) {
+        super.viewWillTransition(to: size, with: coordinator)
+
+        removeTransitionCover()
     }
 
     override func viewWillLayoutSubviews() {
@@ -121,7 +130,51 @@ class MediaViewController: UIViewController {
         layoutScrollZoomView()
     }
 
+    func coverMediaUntilReady(with transitionView: UIView) {
+        guard mediaView.isReadyForDisplay == false else {
+            transitionView.removeFromSuperview()
+            return
+        }
+
+        removeTransitionCover()
+        transitionView.frame = view.convert(transitionView.bounds, from: transitionView)
+        view.insertSubview(transitionView, aboveSubview: scrollView)
+        transitionCoverView = transitionView
+
+        let displayLink = CADisplayLink(target: self, selector: #selector(removeTransitionCoverIfReady))
+        displayLink.add(to: .main, forMode: .common)
+        transitionCoverDisplayLink = displayLink
+    }
+
+    @objc private func removeTransitionCoverIfReady() {
+        guard mediaView.isReadyForDisplay else { return }
+
+        removeTransitionCover(animated: true)
+    }
+
+    private func removeTransitionCover(animated: Bool = false) {
+        transitionCoverDisplayLink?.invalidate()
+        transitionCoverDisplayLink = nil
+
+        guard let coverView = transitionCoverView else { return }
+
+        transitionCoverView = nil
+
+        guard animated else {
+            coverView.removeFromSuperview()
+            return
+        }
+
+        UIView.animate(withDuration: 0.15) {
+            coverView.alpha = 0
+        } completion: { _ in
+            coverView.removeFromSuperview()
+        }
+    }
+
     func detachMediaView() -> UIView {
+        removeTransitionCover()
+
         // Remove zoom scale from mediaView for the transition animation to work, otherwise the entire calculation goes wrong.
         mediaView.transform = .identity
         mediaView.removeFromSuperview()
@@ -251,6 +304,10 @@ extension MediaViewController {
 extension MediaViewController: UIScrollViewDelegate {
     func viewForZooming(in scrollView: UIScrollView) -> UIView? {
         mediaView
+    }
+
+    func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) {
+        removeTransitionCover()
     }
 
     func scrollViewDidZoom(_ scrollView: UIScrollView) {
