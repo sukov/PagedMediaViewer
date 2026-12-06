@@ -97,7 +97,7 @@ class ShapedSourceDataSource: MockPagedMediaDataSource {
 
 class SizedMediaItem: UIImageView, PagedMediaItem {
     var paused: Bool = false
-    let isAnimated: Bool = false
+    var isAnimated: Bool = false
     var isReadyForDisplay: Bool = true
 
     init(size: CGSize) {
@@ -884,5 +884,31 @@ class PagedMediaViewerTests: XCTestCase {
         XCTAssertNil(cover())
 
         mediaViewController.attachMediaView()
+    }
+
+    // MARK: - Animated item on dismissal
+
+    func testDismissalOfAnAnimatedItemWithoutASnapshotImageAnimatesASnapshotOfIt() throws {
+        let (window, presenter) = try makePresentationWindow()
+        defer { window.isHidden = true }
+        let item = SizedMediaItem(size: CGSize(width: 300, height: 200))
+        item.isAnimated = true
+        let (viewer, _, containerView) = makeViewer(of: item, in: window, presentedBy: presenter)
+        defer { containerView.removeFromSuperview() }
+
+        // The snapshot is taken from what is on screen
+        let rendered = expectation(description: "the item is on screen")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { rendered.fulfill() }
+        wait(for: [rendered], timeout: 2)
+
+        let context = MockTransitionContext(containerView: containerView, from: viewer, to: presenter, isInteractive: false)
+        let driver = PagedMediaTransitionDriver(transitionDirection: .dismissal,
+                                                context: context,
+                                                panGestureRecognizer: UIPanGestureRecognizer())
+
+        XCTAssertNil(item.superview, "the animated item was animated itself instead of a snapshot of it")
+        XCTAssertNotNil(driver)
+
+        waitForTransitionToLand()
     }
 }

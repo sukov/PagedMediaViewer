@@ -72,10 +72,6 @@ class MediaView: UIView, PagedMediaItem {
         currentAsset?.mediaType == .video
     }
 
-    var animatedItemSnapshotAtCurrentTime: UIImage? {
-        snapshotImage()
-    }
-
     var animatedItemControlsView: UIView? {
         isAnimated ? controlsView : nil
     }
