@@ -60,6 +60,7 @@ class MediaView: UIView, PagedMediaItem {
 
     private var imageRequestID: PHImageRequestID?
     private var readyObservation: NSKeyValueObservation?
+    private var itemStatusObservation: NSKeyValueObservation?
 
     // MARK: - PagedMediaItem Properties
     var paused: Bool = true {
@@ -217,10 +218,22 @@ class MediaView: UIView, PagedMediaItem {
 
         player = AVPlayer(playerItem: playerItem)
         player?.isMuted = true
+        // The videos are local files, and a player can only be prerolled without it
+        player?.automaticallyWaitsToMinimizeStalling = false
+
+        itemStatusObservation = playerItem.observe(\.status, options: [.initial, .new]) { [weak self] item, _ in
+            guard item.status == .readyToPlay else { return }
+
+            DispatchQueue.main.async {
+                // Playback is always muted here, and an enabled audio track delays every start
+                item.tracks.filter { $0.assetTrack?.mediaType == .audio }.forEach { $0.isEnabled = false }
+                self?.prerollIfPaused()
+            }
+        }
 
         if let timeToSeek = timeToSeek {
             // Seek to the stored time if available
-            player?.seek(to: timeToSeek, toleranceBefore: .zero, toleranceAfter: seekTolerance)
+            seek(to: timeToSeek, toleranceAfter: seekTolerance)
             self.timeToSeek = nil // Clear after seeking
         }
 
@@ -244,6 +257,23 @@ class MediaView: UIView, PagedMediaItem {
 
         // Enable looping by default
         setupVideoLooping()
+    }
+
+    private func seek(to time: CMTime, toleranceAfter: CMTime) {
+        player?.seek(to: time, toleranceBefore: .zero, toleranceAfter: toleranceAfter) { [weak self] _ in
+            DispatchQueue.main.async { self?.prerollIfPaused() }
+        }
+    }
+
+    /// Gets a paused player ready, so playback starts as soon as it is asked to.
+    private func prerollIfPaused() {
+        guard
+            let player,
+            player.rate == 0,
+            player.currentItem?.status == .readyToPlay
+        else { return }
+
+        player.preroll(atRate: 1)
     }
 
     private func setupVideoLooping() {
@@ -336,6 +366,7 @@ class MediaView: UIView, PagedMediaItem {
         }
 
         readyObservation = nil
+        itemStatusObservation = nil
 
         player?.pause()
         playerLayer?.removeFromSuperlayer()
@@ -369,9 +400,11 @@ class MediaView: UIView, PagedMediaItem {
 
     /// Seeks to the other view's current time. Pass `exact` for a frame accurate seek, e.g. when handing over playback.
     func syncVideoTime(with otherMediaView: MediaView, exact: Bool = false) {
-        guard let otherPlayer = otherMediaView.player,
-              let player = self.player,
-              otherPlayer.currentItem != nil else {
+        guard
+            let otherPlayer = otherMediaView.player,
+            player != nil,
+            otherPlayer.currentItem != nil
+        else {
             // In case the current player is not ready, store the time to seek later
             timeToSeek = otherMediaView.player?.currentTime()
             return
@@ -379,7 +412,7 @@ class MediaView: UIView, PagedMediaItem {
 
         let otherCurrentTime = otherPlayer.currentTime()
         // For faster sync you need to play around with the tolerance values, or use the same player instance between the synced views.
-        player.seek(to: otherCurrentTime, toleranceBefore: .zero, toleranceAfter: exact ? .zero : seekTolerance)
+        seek(to: otherCurrentTime, toleranceAfter: exact ? .zero : seekTolerance)
     }
 
     static func createFullScreenMediaView(for asset: PHAsset, targetSize: CGSize) -> MediaView {
