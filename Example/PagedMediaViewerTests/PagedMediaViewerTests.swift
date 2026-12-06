@@ -114,6 +114,36 @@ class SizedItemDataSource: ShapedSourceDataSource {
     }
 }
 
+/// Hands out one prepared item and counts the transition images it is asked for.
+class PreparedItemDataSource: PagedMediaDataSource {
+    let originalView: UIView
+    let item: PagedMediaItem
+    var transitionImage: UIImage?
+    private(set) var transitionImageRequests = 0
+
+    init(originalView: UIView, item: PagedMediaItem) {
+        self.originalView = originalView
+        self.item = item
+    }
+
+    func numberOfItems(in pagedMediaViewController: PagedMediaViewController) -> Int {
+        return 1
+    }
+
+    func pagedMediaViewController(_ pagedMediaViewController: PagedMediaViewController, pagedMediaViewForItemAt index: Int) -> PagedMediaItem {
+        return item
+    }
+
+    func pagedMediaViewController(_ pagedMediaViewController: PagedMediaViewController, originalViewForItemAt index: Int) -> UIView {
+        return originalView
+    }
+
+    func pagedMediaViewController(_ pagedMediaViewController: PagedMediaViewController, transitionImageForItemAt index: Int) -> UIImage? {
+        transitionImageRequests += 1
+        return transitionImage ?? originalView.snapshotImage()
+    }
+}
+
 /// A pan gesture the tests move by hand.
 class ScriptedPanGestureRecognizer: UIPanGestureRecognizer {
     var scriptedState: UIGestureRecognizer.State = .possible
@@ -192,6 +222,8 @@ class PagedMediaViewerTests: XCTestCase {
     var pagedMediaViewController: PagedMediaViewController!
     var mockDataSource: MockPagedMediaDataSource!
     var mockDelegate: MockPagedMediaDelegate!
+    /// The viewer holds its data source weakly
+    private var dataSourcesInUse: [PagedMediaDataSource] = []
 
     override func setUp() {
         super.setUp()
@@ -210,6 +242,7 @@ class PagedMediaViewerTests: XCTestCase {
         pagedMediaViewController = nil
         mockDataSource = nil
         mockDelegate = nil
+        dataSourcesInUse.removeAll()
         super.tearDown()
     }
 
@@ -726,5 +759,61 @@ class PagedMediaViewerTests: XCTestCase {
         let opacity = try XCTUnwrap(viewerOpacityWhenAReleasedDismissalCompletes(draggedTo: 0.7))
 
         XCTAssertLessThan(opacity, 0.05, "the viewer was cut off while still fading out")
+    }
+
+    // MARK: - Transition image
+
+    /// A viewer on one prepared item, laid out in a transition container the way UIKit hands it to the driver.
+    private func makeViewer(
+        of item: PagedMediaItem,
+        in window: UIWindow,
+        presentedBy presenter: UIViewController
+    ) -> (viewer: PagedMediaViewController, dataSource: PreparedItemDataSource, containerView: UIView) {
+        let thumbnail = makeThumbnail(contentMode: .scaleAspectFit)
+        presenter.view.addSubview(thumbnail)
+
+        let dataSource = PreparedItemDataSource(originalView: thumbnail, item: item)
+        dataSourcesInUse.append(dataSource)
+        let viewer = PagedMediaViewController(initialIndex: 0)
+        viewer.pagedMediaDataSource = dataSource
+        viewer.loadViewIfNeeded()
+
+        let containerView = UIView(frame: window.bounds)
+        window.addSubview(containerView)
+        viewer.view.frame = containerView.bounds
+        containerView.addSubview(viewer.view)
+        viewer.view.layoutIfNeeded()
+
+        return (viewer, dataSource, containerView)
+    }
+
+    func testDismissalOfASizedItemAsksForNoTransitionImage() {
+        let (window, presenter) = makeTransitionWindow()
+        let (viewer, dataSource, containerView) = makeViewer(of: SizedMediaItem(size: CGSize(width: 300, height: 200)),
+                                                             in: window,
+                                                             presentedBy: presenter)
+        let context = MockTransitionContext(containerView: containerView, from: viewer, to: presenter, isInteractive: true)
+        let driver = PagedMediaTransitionDriver(transitionDirection: .dismissal,
+                                                context: context,
+                                                panGestureRecognizer: UIPanGestureRecognizer())
+
+        XCTAssertEqual(dataSource.transitionImageRequests, 0)
+
+        driver.endInteraction()
+        waitForTransitionToLand()
+    }
+
+    func testDismissalOfAnItemWithoutASizeTakesItsShapeFromTheTransitionImage() {
+        let (window, presenter) = makeTransitionWindow()
+        let (viewer, dataSource, containerView) = makeViewer(of: MockPagedMediaItem(), in: window, presentedBy: presenter)
+        let context = MockTransitionContext(containerView: containerView, from: viewer, to: presenter, isInteractive: true)
+        let driver = PagedMediaTransitionDriver(transitionDirection: .dismissal,
+                                                context: context,
+                                                panGestureRecognizer: UIPanGestureRecognizer())
+
+        XCTAssertEqual(dataSource.transitionImageRequests, 1)
+
+        driver.endInteraction()
+        waitForTransitionToLand()
     }
 }

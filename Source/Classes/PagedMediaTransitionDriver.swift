@@ -34,7 +34,8 @@ class PagedMediaTransitionDriver: NSObject {
     private let currentMediaViewController: MediaViewController
     private let originalSource: PagedMediaSource
     private let transitionEndpoints: (from: PagedMediaTransitionEndpoint, to: PagedMediaTransitionEndpoint)
-    private let presentationTransitionImage: UIImage?
+    private lazy var presentationTransitionImage: UIImage? = pagedMediaViewController.pagedMediaDataSource?
+        .pagedMediaViewController(pagedMediaViewController, transitionImageForItemAt: currentMediaViewController.index)
 
     // MARK: - Computed Properties
 
@@ -74,10 +75,6 @@ class PagedMediaTransitionDriver: NSObject {
             originalSource: originalSource,
             currentMediaViewController: currentMediaVC,
             direction: transitionDirection
-        )
-        self.presentationTransitionImage = Self.getPresentationTransitionImage(
-            from: pagedMediaVC,
-            at: currentMediaVC.index
         )
 
         super.init()
@@ -207,14 +204,6 @@ class PagedMediaTransitionDriver: NSObject {
         } else {
             return (.view(currentMediaViewController.mediaView), .source(originalSource))
         }
-    }
-
-    private static func getPresentationTransitionImage(
-        from pagedMediaVC: PagedMediaViewController,
-        at index: Int
-    ) -> UIImage? {
-        return pagedMediaVC.pagedMediaDataSource?
-            .pagedMediaViewController(pagedMediaVC, transitionImageForItemAt: index)
     }
 
     private func createTransitionMediaView(for item: PagedMediaTransitionItem, in containerView: UIView) -> UIView {
