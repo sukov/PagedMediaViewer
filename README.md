@@ -1,5 +1,6 @@
 # PagedMediaViewer
 
+[![CI](https://github.com/sukov/PagedMediaViewer/actions/workflows/ci.yml/badge.svg)](https://github.com/sukov/PagedMediaViewer/actions/workflows/ci.yml)
 [![Version](https://img.shields.io/github/v/release/sukov/PagedMediaViewer?style=flat&label=version)](https://github.com/sukov/PagedMediaViewer/releases/latest)
 [![License](https://img.shields.io/cocoapods/l/PagedMediaViewer.svg?style=flat)](https://cocoapods.org/pods/PagedMediaViewer)
 [![Language Swift](https://img.shields.io/badge/Language-Swift%205.6_6.2-orange.svg?style=flat)](https://swift.org)
