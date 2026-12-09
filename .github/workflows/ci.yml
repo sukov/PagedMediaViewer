@@ -44,6 +44,9 @@ jobs:
           ')
           echo "udid=$UDID" >> "$GITHUB_OUTPUT"
 
+      - name: Boot the simulator
+        run: xcrun simctl bootstatus ${{ steps.simulator.outputs.udid }} -b
+
       - name: Test
         working-directory: Example
         run: |
@@ -51,7 +54,8 @@ jobs:
             -workspace PagedMediaViewer.xcworkspace \
             -scheme PagedMediaViewer-Example \
             -destination "id=${{ steps.simulator.outputs.udid }}" \
-            -only-testing:PagedMediaViewerTests
+            -only-testing:PagedMediaViewerTests \
+            -parallel-testing-enabled NO
 
   build:
     name: Build (Swift Package)
